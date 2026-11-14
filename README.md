@@ -1,0 +1,104 @@
+# Filament Painter
+
+A small HueForge-style tool. Give it an image and it makes:
+
+- `NAME.stl`: the 3D model to slice and print
+- `NAME_swaps.txt`: which layers to change filament at
+- `NAME_preview.png`: an estimate of what the finished print will look like
+
+## Setup
+
+You need Python 3.9 or newer. Install the project dependencies with:
+
+```
+pip install -r requirements.txt
+```
+
+## Running it
+
+```
+python filament_painter.py my_photo.jpg
+```
+
+That uses the defaults: 100 mm wide, 0.08 mm layers, and a Black, Gray, White stack.
+
+### Browser interface
+
+Start the local Flask web app with:
+
+```
+python web_frontend.py
+```
+
+Open `http://127.0.0.1:8000` in your browser. Upload an image, adjust print
+settings and choose a color mode. Tonal mode generates an STL, preview, and
+swap list. The four-color dithered mode generates a multi-material 3MF and
+preview. Stop the server with Ctrl+C.
+
+### Four-color image mode
+
+Select **Four-color image** in the browser interface and set the four filament
+colors to match the filaments in your AMS. Choose dithered rendering to
+approximate intermediate colors using small regions, or **No dithering** to
+assign each area to its single nearest filament color. No dithering avoids the
+dot pattern but produces larger flat color regions and more visible
+posterization. Image brightness still controls the raised relief. Open the
+generated 3MF in Bambu Studio and assign its four material colors to the
+corresponding AMS filaments.
+
+This is a four-filament approximation, not ink-style CMYK mixing. Without a
+white filament, light colors are limited by the selected palette, and the 3MF
+does not save printer-specific AMS slot assignments. Use the actual colors of
+your spools for the best preview.
+
+To choose your own filaments, list them **bottom to top** (darkest first, usually):
+
+```
+python filament_painter.py my_photo.jpg --width 120 ^
+    --filament Black:#111111:0.6 ^
+    --filament Blue:#2255CC:1.2 ^
+    --filament White:#F5F5F5:2.5
+```
+
+(On Mac or Linux, use `\` instead of `^` at the line ends, or put it all on one line.)
+
+Each filament is `NAME:#HEXCOLOR:TD`. TD is the "transmission distance," the
+thickness in mm at which that filament stops letting light through. Dark
+filaments have small TDs and white has a big one. Measured TD values for many
+real filaments are shared online; using real numbers for your spools makes
+the preview much more accurate.
+
+## Options
+
+| Option | What it does | Default |
+|---|---|---|
+| `--width` | Print width in mm | 100 |
+| `--resolution` | mm per pixel. Smaller means more detail but a bigger file | 0.25 |
+| `--layer-height` | Must match your slicer setting | 0.08 |
+| `--base` | Thinnest spot, in mm. Always the first filament | 0.48 |
+| `--max-height` | Tallest spot, in mm. Raise it if the lightest areas look dull | 2.4 |
+| `--swap-at` | Pick swap heights yourself, e.g. `--swap-at 0.8 1.6` | spread by TD |
+| `--invert` | Dark areas become tall (for light-to-dark stacks) | off |
+| `--out` | Output file name | image name |
+
+## Printing it
+
+1. Open the STL in your slicer (PrusaSlicer, Bambu Studio, Orca, Cura...).
+2. Set the layer height to the same value you used here (0.08 mm by default).
+3. Set infill to 100%.
+4. Use the slicer's layer slider to add a color change or pause at each layer
+   listed in `NAME_swaps.txt`. Slicers count layers starting at 1, the same as
+   the swap list.
+5. Load the first filament, print, and swap when the printer pauses.
+
+## How it works
+
+1. The image is converted to brightness, and brightness becomes height:
+   dark pixels are thin, light pixels are tall.
+2. The filaments are stacked by height. Where the print is thin, only the
+   bottom (dark) filament is there. Where it's tall, lighter filaments cover it.
+3. Thin layers of filament are partly see-through, so a thin bit of white over
+   black looks gray. That's how a few filaments make many shades.
+4. The preview estimates this with each filament's TD value.
+5. The height map is turned into a closed mesh (top surface, flat bottom,
+   four walls) and saved as a binary STL.
