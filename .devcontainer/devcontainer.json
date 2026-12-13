@@ -28,7 +28,7 @@
 	// "forwardPorts": [],
 
 	// Use 'postCreateCommand' to run commands after the container is created.
-	"postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && npm install -g @fission-ai/openspec@latest"
+	"postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && npm install -g @fission-ai/openspec@latest && pip install playwright && python -m playwright install --with-deps chromium"
 
 	// Configure tool-specific properties.
 	// "customizations": {},

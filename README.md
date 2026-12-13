@@ -33,7 +33,9 @@ python web_frontend.py
 Open `http://127.0.0.1:8000` in your browser. Upload an image, adjust print
 settings and choose a color mode. Tonal mode generates an STL, preview, and
 swap list. The four-color mode generates a multi-material 3MF; H3C mode
-generates a mixed-color Bambu Studio project. Stop the server with Ctrl+C.
+generates a mixed-color Bambu Studio project. Choose **Light box** at the top
+of the page to make a logo light box instead (see below). Stop the server with
+Ctrl+C.
 
 ### Four-color image mode
 
@@ -84,6 +86,90 @@ thickness in mm at which that filament stops letting light through. Dark
 filaments have small TDs and white has a big one. Measured TD values for many
 real filaments are shared online; using real numbers for your spools makes
 the preview much more accurate.
+
+## Logo light box
+
+Turns a PNG logo into an edge-lit LED light box: a multi-color face panel and
+an enclosure for an LED strip. Both come in one Bambu Studio project:
+
+- **Plate 1: face panel**, printed front side down. Each logo color is its own
+  solid part, so the color goes all the way through and shows when lit from
+  behind. A thin white diffuser sits behind the logo, and the rest of the face
+  is opaque black.
+- **Plate 2: enclosure**, printed in white with the open side up. It has a
+  ledge on the inner walls for the LED strip, rounded inner corners for the
+  strip to bend around, a cable hole in the bottom wall, and a white back
+  panel that bounces the light up to the face.
+
+### Making one in the browser
+
+1. Start the web app (`python web_frontend.py`) and choose **Light box (logo
+   with LED strip)** at the top of the page.
+2. Under **Printer and colors**, pick the printer (**H3C**, or **P2S** with the
+   number of AMS units) and the color method:
+   - **Direct** (both printers): each logo color prints with one filament slot.
+   - **Mixed** (H3C only): each logo color is mixed from the white, cyan,
+     magenta, yellow, and black base filaments.
+3. Under **Logo**, choose a PNG file. The detected colors appear as swatches.
+   Transparent pixels are background. For logos without transparency, the
+   color around the edge is proposed as background.
+4. For each logo color, choose a filament slot, **Mixed color**, or
+   **Background (dark)**. If two colors share a slot, a warning shows that they
+   will print as one color. Set each **Filament slot** to the color of the spool
+   you will load.
+5. Under **Box, strip, and face mount**, set the box width, wall thickness, LED
+   strip width (8, 10, or 12 mm), and face mount, then click **Generate light
+   box**.
+
+The download contains the `.3mf` project, a backlit preview, and a
+`_light_box.txt` file with the slot assignments, the strip length to cut, and
+assembly steps.
+
+### Filament slots and limits
+
+| Printer | Plate | Physical slots | Logo colors (direct) |
+|---|---|---|---|
+| H3C | 330 × 320 mm | 5 | 3 |
+| P2S | 256 × 256 mm | 4 per AMS (1–4 AMS) | 4 × AMS units − 2 |
+
+Slot 1 is always white (diffuser and enclosure), and the last slot is always
+black (background). The slots in between hold logo colors, so a P2S with one
+AMS has 2 logo slots, two AMS units give 6, and the H3C gives 3. When a logo
+has more colors than that, the most similar colors are merged, and the notes
+say which colors share a slot. The mixed method has no such limit.
+
+The enclosure and face must each fit the printer's plate, so a box can be at
+most 256 mm wide on the P2S.
+
+Mixed colors are estimated for front lighting. Backlit, they can look darker
+or more saturated, so print a small test before a full box.
+
+### Face mounts
+
+No extra hardware is needed for any of them.
+
+- **Snap-in** (default): each side of the face has a spring tab, a thin strip
+  of the face's border freed by a slot, with a small bump. Press the face in
+  and the bumps click into a groove around the inner walls. The tabs bend
+  within the print layers, so they don't crack, and they sit over the ledge,
+  so no light leaks through the slots. To remove the face, lever it up with a
+  flat screwdriver in the notch in the bottom wall.
+- **Drop-in ledge**: the face rests loose on a ledge inside the opening.
+- **Slide-in slot**: the face slides into grooves on three walls through the
+  open bottom wall. The grooves have 45-degree tops, so they print without
+  supports.
+
+The fit clearance (0.25 mm per side by default) is under advanced settings.
+
+### Assembling it
+
+1. Cut the LED strip to the length in the notes and stick it to the inner
+   walls under the lip, LEDs facing inward. Start and end at the cable hole.
+2. Put the face panel in, front side out. With the snap-in mount, press it
+   down until the tabs click.
+
+On a wide, shallow box, the center can look dimmer than the edges. The notes
+warn when this is likely.
 
 ## Options
 

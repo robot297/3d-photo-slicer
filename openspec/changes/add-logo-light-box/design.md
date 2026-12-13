@@ -51,14 +51,14 @@ Face resolution defaults to a finer grid than photos (about 0.2 mm per cell) bec
 - *Alternative:* trace contours into polygons and extrude them. This gives smoother edges but needs contour simplification and polygon triangulation. Kept as a later improvement, together with SVG input.
 
 ### 4. Enclosure built with a geometry library
-The enclosure needs rounded rectangles, ledges, chamfered grooves, magnet pockets, and a cable hole through a wall. These are boolean operations on simple shapes. Building them by hand from triangles is error-prone and hard to test. This change adds **`manifold3d`**, which provides robust booleans and guaranteed closed meshes, and builds the enclosure as:
+The enclosure needs rounded rectangles, ledges, chamfered grooves, a snap groove, a pry notch, and a cable hole through a wall. These are boolean operations on simple shapes. Building them by hand from triangles is error-prone and hard to test. This change adds **`manifold3d`**, which provides robust booleans and guaranteed closed meshes, and builds the enclosure as:
 
 ```
 outer rounded box
   - inner cavity (rounded inner corners, radius >= strip bend radius)
   - strip ledge pocket around the inner walls (height = strip width + margin)
-  - mount cut: drop-in ledge step | slide-in grooves with 45-degree chamfered tops
-  - optional magnet pockets in the corners
+  - mount cut: drop-in ledge | snap-in (ledge + snap groove + pry notch) |
+    slide-in grooves with 45-degree chamfered tops
   - cable hole in one corner wall
 ```
 
@@ -86,10 +86,31 @@ Plate 2 objects must be placed at the model-space offset where Bambu Studio show
 - **Mixed (H3C only):** each logo color gets a mixed slot with a recipe from `plan_mixed_recipes`.
 - **Too many colors (direct):** repeatedly merge the two closest logo colors (Lab distance, keeping the color with more area) until they fit. Analysis reports the planned merges, so the UI can show them before generation.
 
-### 8. Backlit preview
+### 8. Snap-in mount with spring tabs in the face
+The default mount holds the face on the drop-in ledge with spring tabs. Each side of the face has one tab, centered on that side:
+
+```
+  face border, seen from the back (print frame)
+
+  face edge  ----+=================[bump]+-----
+                 | beam (1.2 mm)          |   <- end cut frees the beam
+  slot (0.8 mm)  +========================+
+                 |      face body / logo margin
+```
+
+- A slot parallel to the edge and a short cut through the edge turn a strip of the border into a cantilever beam. The bump near the beam's free end reaches past the face edge into a groove that runs around the enclosure's inner walls.
+- The face prints flat, so the beam bends within the print layers. That is far stronger than a printed hook that bends across layers (tabs in the walls were rejected for that reason).
+- The beam and slot lie within the clearance plus the ledge width, so the ledge hides them from the LEDs and no light leaks through.
+- The bump has a long ramp on its back side as a lead-in and a 45-degree top that catches the groove. The face prints front side down, so both faces of the bump print without supports. The groove has a 45-degree top for the same reason. The wall rises a little above the face to hold the groove's top.
+- A pry notch in the bottom wall's rim, next to the face edge, lets a flat screwdriver lever the face out.
+
+- *Alternative:* magnets glued into corner pockets. Rejected: it needs bought hardware, glue, and correct pole orientation, and the corner blocks made the box about 8 mm deeper.
+- *Alternative:* a retaining ridge around the rim. Rejected: the whole wall has to flex, so the fit changes with box size, and the face is hard to remove.
+
+### 9. Backlit preview
 The preview draws the label grid with each logo color's display color on a black background, slightly brightened, and dims toward the center when the width-to-depth ratio triggers the warning. It is a guide, not a physical simulation.
 
-### 9. Web UI
+### 10. Web UI
 A new "What are you making?" selector at the top of the page switches between the existing form and a light box form. The light box form calls `/api/analyze-logo` when a logo is chosen, renders the swatches and mapping rows, and then calls `/api/generate`. The existing image modes keep their markup and behavior.
 
 ## Risks / Trade-offs
@@ -97,6 +118,7 @@ A new "What are you making?" selector at the top of the page switches between th
 - [Mixed recipes look wrong when backlit, because light passing through layers multiplies instead of averaging] → The mixed method is optional and the direct method is the default. A swatch test print is an early task. The UI and notes call mixed colors estimates.
 - [Wrong plate 2 offset puts the enclosure on plate 1 or off the bed] → A spike against a project saved from Bambu Studio, before building on the writer.
 - [Refactoring `write_h3c_3mf` breaks H3C image mode] → Regression test on the generated settings and model files before and after.
+- [Snap tabs too stiff, too loose, or breaking after repeated use] → Tab sizes are named constants. Tune them from the first assembled print (task 8.2).
 - [Default layer thicknesses glow too much or too little] → Keep them as named constants and tune them from the face test print.
 - [Raster face edges look stepped] → Finer default grid for logos. Contour extrusion is noted as a later improvement.
 - [New dependency `manifold3d`] → It is a widely used library with prebuilt wheels. It is pinned in `requirements.txt` and used only for enclosure geometry.
@@ -105,5 +127,5 @@ A new "What are you making?" selector at the top of the page switches between th
 
 ## Open Questions
 
-- Exact default clearance, wall thickness, and magnet pocket size (for example, 6 x 2 mm or 8 x 3 mm magnets). These are tunable defaults and do not change the approach.
+- Exact default clearance, wall thickness, and snap tab sizes (bump height, beam thickness). These are tunable defaults and do not change the approach.
 - Which wall gets the cable hole by default (bottom edge for wall hanging, or back panel for a desk stand).

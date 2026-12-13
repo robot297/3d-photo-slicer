@@ -1,5 +1,5 @@
 """
-filament_painter.py - a tiny HueForge-style tool.
+Image print modes: a tiny HueForge-style tool.
 
 Turns an image into:
   1. a 3D-printable STL height map (dark = thin, light = tall)
@@ -7,7 +7,7 @@ Turns an image into:
   3. a preview PNG estimating what the print will look like
 
 Usage example:
-  python filament_painter.py photo.jpg --width 100 \
+  python -m filament_painter photo.jpg --width 100 \
       --filament Black:#111111:0.6 --filament Gray:#808080:1.5 --filament White:#F5F5F5:2.5
 
 Each --filament is NAME:HEXCOLOR:TD, listed bottom (first, usually darkest)
@@ -17,7 +17,6 @@ thickness at which that filament becomes fully opaque.
 
 import argparse
 import html
-import json
 import struct
 import sys
 import zipfile
@@ -27,10 +26,20 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .bambu_project import (
+    H3C,
+    MAX_PAINT_SLOTS,
+    FilamentSlot,
+    Part,
+    ProjectObject,
+    paint_color_code,
+    write_project,
+)
+
 
 MAX_H3C_MIXED_FILAMENTS = 64
 MIN_H3C_MIXED_FILAMENTS = 16
-MAX_H3C_FILAMENTS = 96
+MAX_H3C_FILAMENTS = MAX_PAINT_SLOTS
 
 
 # ---------------------------------------------------------------------------
@@ -418,15 +427,7 @@ def write_3mf(path, vertices, faces, material_ids, filaments):
 
 def _paint_color_code(filament_index):
     """Encode a 1-based Bambu Studio triangle paint slot."""
-    if not 1 <= filament_index <= MAX_H3C_FILAMENTS:
-        raise ValueError(
-            f"Bambu Studio supports paint slots 1 through {MAX_H3C_FILAMENTS}.")
-    if filament_index == 1:
-        return "4"
-    if filament_index == 2:
-        return "8"
-    extension, remainder = divmod(filament_index - 3, 15)
-    return f"{remainder:X}{'F' * extension}C"
+    return paint_color_code(filament_index)
 
 
 def write_h3c_3mf(path, vertices, faces, material_ids, filaments, palette,
@@ -435,175 +436,22 @@ def write_h3c_3mf(path, vertices, faces, material_ids, filaments, palette,
     if len(palette) > MAX_H3C_MIXED_FILAMENTS:
         raise ValueError(
             f"H3C projects support up to {MAX_H3C_MIXED_FILAMENTS} mixed colors.")
-    colors = [
-        "".join(f"{int(channel):02X}" for channel in
-                np.clip(np.round(filament.color * 255), 0, 255).astype(int))
-        for filament in filaments
+    slots = [FilamentSlot(_hex_color(filament.color)) for filament in filaments]
+    slots += [
+        FilamentSlot("#" + "".join(f"{int(channel):02X}" for channel in color),
+                     components, ratios)
+        for color, (components, ratios) in zip(palette, recipes)
     ]
-    target_colors = ["".join(f"{int(channel):02X}" for channel in color)
-                     for color in palette]
-    slot_count = len(filaments) + len(palette)
-    printer_slots = len(filaments)
-    component_values = [""] * printer_slots + [recipe[0] for recipe in recipes]
-    ratio_values = [""] * printer_slots + [recipe[1] for recipe in recipes]
-    mixed_flags = ["0"] * printer_slots + ["1"] * len(palette)
-    filament_colors = ["#" + color for color in colors + target_colors]
-    settings = {
-        "printer_model": "Bambu Lab H3C",
-        "printer_settings_id": "Bambu Lab H3C 0.4 nozzle",
-        "printer_variant": "0.4",
-        "printer_technology": "FFF",
-        "print_settings_id": "Filament Painter H3C",
-        "layer_height": f"{layer_height:g}",
-        "enable_mixed_color_sublayer": "1",
-        "filament_map_mode": "Auto For Flush",
-        "filament_colour": filament_colors,
-        "filament_multi_colour": filament_colors,
-        "filament_colour_type": ["2"] * printer_slots + ["1"] * len(palette),
-        "filament_settings_id": (
-            ["Bambu PLA Palette @BBL H3C"] * printer_slots
-            + ["Bambu PLA Palette Low Prime"] * len(palette)
-        ),
-        "filament_type": ["PLA"] * slot_count,
-        "filament_vendor": ["Bambu Lab"] * slot_count,
-        "filament_is_mixed": mixed_flags,
-        "filament_mixed_components": component_values,
-        "filament_mixed_sublayer_ratios": ratio_values,
-        "filament_mixed_gradient": ["0"] * slot_count,
-        "filament_mixed_gradient_per_part": ["0"] * slot_count,
-        "filament_mixed_gradient_curve": [""] * slot_count,
-        "filament_mixed_gradient_range": [""] * slot_count,
-        "filament_map": ["1"] * slot_count,
-        "filament_volume_map": ["0"] * (slot_count + 1),
-        "filament_nozzle_map": ["0"] * (slot_count + 1),
-        "filament_self_index": [
-            str(index) for index in range(1, slot_count + 1) for _ in range(2)
-        ],
-        "filament_ids": ["GFA20"] * slot_count,
-        "filament_diameter": ["1.75"] * slot_count,
-        "filament_prime_volume": ["20"] * slot_count,
-        "filament_prime_volume_nc": ["30"] * slot_count,
-    }
+    part = Part(name, vertices, faces, paint=np.asarray(material_ids) + 1)
+    obj = ProjectObject(name, [part], plate=1, extruder=len(filaments) + 1)
+    write_project(path, [obj], H3C, slots, layer_height, name)
 
-    def rels(target):
-        return (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            f'<Relationship Target="{target}" Id="rel-1" '
-            'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
-            '</Relationships>'
-        )
 
-    def model_xml():
-        x_offset = 165 - (float(vertices[:, 0].min()) + float(vertices[:, 0].max())) / 2
-        y_offset = 160 - (float(vertices[:, 1].min()) + float(vertices[:, 1].max())) / 2
-        return (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<model unit="millimeter" xml:lang="en-US" '
-            'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
-            'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" '
-            'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" requiredextensions="p">'
-            '<metadata name="Application">BambuStudio-02.09.01.70</metadata>'
-            '<metadata name="BambuStudio:3mfVersion">1</metadata>'
-            f'<metadata name="Title">{html.escape(name, quote=True)}</metadata>'
-            '<resources><object id="2" p:UUID="00000001-61cb-4c03-9d28-80fed5dfa1dc" type="model">'
-            '<components><component p:path="/3D/Objects/object_1.model" objectid="1" '
-            'p:UUID="00010000-b206-40ff-9872-83e8017abed1" '
-            'transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object></resources>'
-            '<build p:UUID="2c7c17d8-22b5-4d84-8835-1976022ea369">'
-            '<item objectid="2" p:UUID="00000002-b1ec-4553-aec9-835e5b724bb4" '
-            f'transform="1 0 0 0 1 0 0 0 1 {x_offset:.6f} {y_offset:.6f} 0" '
-            'printable="1"/>'
-            '</build></model>'
-        )
-
-    model_settings = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<config><object id="2">'
-        f'<metadata key="name" value="{html.escape(name, quote=True)}"/>'
-        '<metadata key="extruder" value="6"/>'
-        f'<metadata face_count="{len(faces)}"/>'
-        '<part id="1" subtype="normal_part">'
-        f'<metadata key="name" value="{html.escape(name, quote=True)}"/>'
-        '<metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>'
-        '</part></object><plate><metadata key="plater_id" value="1"/>'
-        '<metadata key="plater_name" value=""/>'
-        '<metadata key="locked" value="false"/>'
-        '<model_instance><metadata key="object_id" value="2"/>'
-        '<metadata key="instance_id" value="0"/>'
-        '<metadata key="identify_id" value="1"/></model_instance></plate></config>'
-    )
-    process_settings = {
-        "enable_support": "0",
-        "from": "project",
-        "inherits": "0.20mm Standard @BBL H3C",
-        "layer_height": f"{layer_height:g}",
-        "name": "Filament Painter H3C",
-        "print_settings_id": "Filament Painter H3C",
-        "version": "2.9.0.75",
-    }
-    filament_settings = {
-        "filament_settings_id": ["Bambu PLA Palette Low Prime"],
-        "filament_prime_volume": ["20"],
-        "filament_prime_volume_nc": ["30"],
-        "from": "project",
-        "inherits": "Bambu PLA Palette @BBL H3C",
-        "name": "Bambu PLA Palette Low Prime",
-        "version": "2.9.0.75",
-    }
-
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(
-            "[Content_Types].xml",
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
-            '</Types>',
-        )
-        archive.writestr("_rels/.rels", rels("/3D/3dmodel.model"))
-        archive.writestr("3D/3dmodel.model", model_xml())
-        archive.writestr(
-            "3D/_rels/3dmodel.model.rels",
-            rels("/3D/Objects/object_1.model"),
-        )
-        with archive.open("3D/Objects/object_1.model", "w") as model:
-            model.write(
-                b'<?xml version="1.0" encoding="UTF-8"?>'
-                b'<model unit="millimeter" xml:lang="en-US" '
-                b'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
-                b'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" '
-                b'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
-                b'requiredextensions="p"><metadata name="BambuStudio:3mfVersion">1</metadata>'
-                b'<resources><object id="1" '
-                b'p:UUID="00010000-b206-40ff-9872-83e8017abed1" type="model">'
-                b'<mesh><vertices>'
-            )
-            for start in range(0, len(vertices), 4096):
-                model.write("".join(
-                    f'<vertex x="{x:.6f}" y="{y:.6f}" z="{z:.6f}"/>'
-                    for x, y, z in vertices[start:start + 4096]
-                ).encode("ascii"))
-            model.write(b'</vertices><triangles>')
-            for start in range(0, len(faces), 4096):
-                face_chunk = faces[start:start + 4096]
-                material_chunk = material_ids[start:start + 4096]
-                model.write("".join(
-                    f'<triangle v1="{a}" v2="{b}" v3="{c}" '
-                    f'paint_color="{_paint_color_code(int(material) + 1)}"/>'
-                    for (a, b, c), material in zip(face_chunk, material_chunk)
-                ).encode("ascii"))
-            model.write(b'</triangles></mesh></object></resources><build/></model>')
-        archive.writestr("Metadata/model_settings.config", model_settings)
-        archive.writestr("Metadata/project_settings.config", json.dumps(settings, indent=2))
-        archive.writestr(
-            "Metadata/process_settings_1.config",
-            json.dumps(process_settings, indent=2),
-        )
-        archive.writestr(
-            "Metadata/filament_settings_1.config",
-            json.dumps(filament_settings, indent=2),
-        )
+def _hex_color(rgb):
+    """Format a 0..1 RGB array as #RRGGBB."""
+    return "#" + "".join(
+        f"{int(channel):02X}"
+        for channel in np.clip(np.round(np.asarray(rgb) * 255), 0, 255).astype(int))
 
 
 def generate_h3c(image_path, out, width, resolution, layer_height, base,
@@ -738,7 +586,8 @@ def generate(image_path, out, width, resolution, layer_height, base, max_height,
 
 
 def main():
-    p = argparse.ArgumentParser(description="Make a HueForge-style filament painting.")
+    p = argparse.ArgumentParser(prog="python -m filament_painter",
+                                description="Make a HueForge-style filament painting.")
     p.add_argument("image", help="input image (jpg, png, ...)")
     p.add_argument("--width", type=float, default=100, help="print width in mm (default 100)")
     p.add_argument("--resolution", type=float, default=0.25,

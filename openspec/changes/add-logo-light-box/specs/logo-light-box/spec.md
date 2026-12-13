@@ -92,20 +92,36 @@ The enclosure SHALL be a single-filament box sized to the face panel for an edge
 - **AND** the enclosure includes a cable hole and rounded inner corners
 
 ### Requirement: Face mount options
-The system SHALL offer three ways to attach the face panel to the enclosure: drop-in ledge (the default), magnet pockets added to the chosen mount, and slide-in slot. The fit clearance SHALL be adjustable.
+The system SHALL offer three ways to attach the face panel to the enclosure: snap-in (the default), drop-in ledge, and slide-in slot. None of them SHALL need extra hardware. The fit clearance SHALL be adjustable.
 
 #### Scenario: Default mount
 - **WHEN** a light box is generated without a mount choice
-- **THEN** the enclosure has an inner ledge the face panel drops onto, using the default clearance
+- **THEN** the face panel uses the snap-in mount with the default clearance
+
+#### Scenario: Drop-in ledge
+- **WHEN** the drop-in ledge mount is chosen
+- **THEN** the enclosure has an inner ledge the face panel drops onto, with no retaining features
 
 #### Scenario: Slide-in slot
 - **WHEN** the slide-in slot mount is chosen
 - **THEN** the enclosure has grooves on three walls with chamfered tops that print without supports
 - **AND** the face panel slides in from the open side
 
-#### Scenario: Magnet pockets
-- **WHEN** magnet pockets are enabled
-- **THEN** matching pockets are placed in the face panel corners and in the enclosure, sized for glue-in magnets
+### Requirement: Snap-in mount
+The snap-in mount SHALL hold the face panel on the inner ledge with spring tabs in the face's border that click into a groove in the enclosure walls. The tabs SHALL flex within the face's plane, sit over the ledge so no light leaks through them, and print without supports. A pry notch SHALL let the face be removed.
+
+#### Scenario: Snapping the face in
+- **WHEN** a snap-in light box is generated
+- **THEN** each side of the face panel has a spring tab with a bump that reaches past the face edge
+- **AND** the enclosure walls have a groove at the bump height, deep enough for the bump and with a 45-degree top
+
+#### Scenario: No light through the tabs
+- **WHEN** a snap-in face panel is mounted
+- **THEN** the slots that free the spring tabs lie entirely over the inner ledge
+
+#### Scenario: Removing the face
+- **WHEN** a snap-in light box is generated
+- **THEN** the enclosure has a pry notch in the bottom wall next to the face edge
 
 ### Requirement: Plate size limits
 The system SHALL check each plate against the selected printer's plate size and reject a light box whose face panel or enclosure does not fit.

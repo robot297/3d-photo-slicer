@@ -13,11 +13,11 @@ Filament Painter turns images into relief prints that are lit from the front. Us
 - Support two printers: **Bambu Lab H3C** (primary, 330 × 320 mm, 5 slots) and **Bambu Lab P2S with AMS** (secondary, 256 × 256 × 256 mm, 4 slots per AMS, at least one AMS).
 - Support two color methods: **direct** (one physical spool per logo color, both printers) and **mixed** (logo colors from H3C mixed-filament recipes, H3C only, optional).
 - When a logo has more colors than the slots allow, merge the closest colors and warn.
-- Offer three face mounts: **drop-in ledge** (default), **magnet pockets** (glue-in add-on), and **slide-in slot** (chamfered grooves). Clearance is adjustable.
+- Offer three face mounts: **snap-in** (the default: spring tabs in the face that click into a groove in the walls, with a pry notch to remove it), **drop-in ledge** (loose), and **slide-in slot** (chamfered grooves). Clearance is adjustable. No hardware such as magnets is needed.
 - Write a notes file with the strip length to cut, slot assignments, assembly steps, and warnings.
 - Add a **Light box** output type to the web UI, with a two-step flow: analyze the logo, map its colors to filaments, then generate.
 
-Out of scope for this change: SVG input, snap clips, bezel frames, press fit, mixing direct and mixed colors in one project, back-lit strip rows, and colored or addressable LEDs.
+Out of scope for this change: SVG input, magnets, snap clips in the walls, bezel frames, press fit, mixing direct and mixed colors in one project, back-lit strip rows, and colored or addressable LEDs.
 
 ## Capabilities
 

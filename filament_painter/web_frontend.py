@@ -9,7 +9,7 @@ import uuid
 from flask import Flask, jsonify, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from generation_service import generate_output
+from .generation_service import analyze_logo_output, generate_output
 
 
 MAX_REQUEST_BYTES = 28 * 1024 * 1024
@@ -28,6 +28,7 @@ PAGE = r"""<!doctype html>
   <style>
     :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #202a35; background: #f3f5f8; }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { margin: 0; }
     main { max-width: 980px; margin: 36px auto; padding: 0 20px; }
     h1 { margin-bottom: 4px; font-size: 2rem; }
@@ -53,6 +54,15 @@ PAGE = r"""<!doctype html>
     #preview { display: block; max-width: 100%; max-height: 500px; margin: 0 auto; border: 1px solid #dfe4ea; }
     pre { overflow: auto; padding: 14px; background: #f3f5f8; border-radius: 7px; }
     .hint { margin: 7px 0 0; color: #677382; font-size: .9rem; }
+    .choice { display: flex; flex-wrap: wrap; gap: 18px; }
+    .choice label { font-weight: 500; }
+    select { font: inherit; width: 100%; margin-top: 5px; padding: 8px; border: 1px solid #bdc6d0; border-radius: 6px; background: white; }
+    .mapping-row, .slot-row { display: grid; grid-template-columns: 42px 1fr 1.4fr; gap: 12px; align-items: center; margin: 8px 0; }
+    .slot-row { grid-template-columns: 1.6fr 90px; }
+    .swatch { width: 42px; height: 32px; border: 1px solid #bdc6d0; border-radius: 6px; }
+    .warning { color: #8a5300; }
+    details { margin-top: 14px; }
+    summary { cursor: pointer; font-weight: 600; }
     @media (max-width: 620px) { main { margin: 20px auto; } .card { padding: 16px; } .filament { grid-template-columns: 1fr 60px; } }
   </style>
 </head>
@@ -61,6 +71,14 @@ PAGE = r"""<!doctype html>
   <h1>Filament Painter</h1>
   <p class="intro">Turn an image into a layered print, a color preview, and files for your slicer.</p>
   <form id="form">
+    <section class="card">
+      <h2>What are you making?</h2>
+      <div class="choice" role="radiogroup">
+        <label><input type="radio" name="output_type" value="image" checked> Image print</label>
+        <label><input type="radio" name="output_type" value="light_box"> Light box (logo with LED strip)</label>
+      </div>
+    </section>
+    <div id="image-form">
     <section class="card">
       <h2>1. Choose an image</h2>
       <label for="image">Photo or image</label>
@@ -108,6 +126,73 @@ PAGE = r"""<!doctype html>
       </div>
       <p id="cmyk-note" class="hint" hidden></p>
     </section>
+    </div>
+    <div id="light-box-form" hidden>
+    <section class="card">
+      <h2>1. Printer and colors</h2>
+      <div class="grid">
+        <label>Printer
+          <select id="lb-printer">
+            <option value="h3c">Bambu Lab H3C</option>
+            <option value="p2s">Bambu Lab P2S with AMS</option>
+          </select>
+        </label>
+        <label id="lb-ams-setting" hidden>AMS units
+          <input id="lb-ams" type="number" value="1" min="1" max="4" step="1">
+        </label>
+        <label>Color method
+          <select id="lb-method">
+            <option value="direct">Direct: one filament per logo color</option>
+            <option value="mixed">Mixed: H3C mixes from five base filaments</option>
+          </select>
+        </label>
+      </div>
+      <p id="lb-method-hint" class="hint"></p>
+    </section>
+    <section class="card">
+      <h2>2. Logo</h2>
+      <label for="lb-logo">PNG logo</label>
+      <input id="lb-logo" type="file" accept="image/png">
+      <p class="hint">Transparent areas become the opaque background. The logo's colors are detected after you choose a file.</p>
+      <div id="lb-colors" hidden>
+        <h2 style="margin-top:18px">Logo colors</h2>
+        <p class="hint">Choose what each detected color prints with. Colors set to Background stay dark.</p>
+        <div id="lb-mapping"></div>
+        <p id="lb-merges" class="warning" hidden></p>
+        <h2 style="margin-top:18px">Filament slots</h2>
+        <p id="lb-slots-hint" class="hint"></p>
+        <div id="lb-slots"></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>3. Box, strip, and face mount</h2>
+      <div class="grid">
+        <label>Box width (mm)<input id="lb-width" type="number" value="180" min="40" max="400" step="1"></label>
+        <label>Wall thickness (mm)<input id="lb-wall" type="number" value="2.4" min="1.6" max="6" step="0.1"></label>
+        <label>LED strip width
+          <select id="lb-strip">
+            <option value="8">8 mm</option>
+            <option value="10" selected>10 mm</option>
+            <option value="12">12 mm</option>
+          </select>
+        </label>
+        <label>Face mount
+          <select id="lb-mount">
+            <option value="snap">Snap-in (spring tabs click into the walls)</option>
+            <option value="ledge">Drop-in ledge (loose)</option>
+            <option value="slide">Slide-in slot</option>
+          </select>
+        </label>
+      </div>
+      <details>
+        <summary>Advanced</summary>
+        <div class="grid" style="margin-top:10px">
+          <label>Fit clearance (mm per side)<input id="lb-clearance" type="number" value="0.25" min="0.05" max="1" step="0.05"></label>
+        </div>
+      </details>
+      <p class="hint">The strip is edge-lit: it runs along the inner walls, under a lip. The box height follows from the strip width and mount.</p>
+    </section>
+    </div>
     <section class="card">
       <div class="actions">
         <button id="generate" type="submit">Generate print files</button>
@@ -214,6 +299,230 @@ document.querySelector("#color-mode").addEventListener("change", event => {
   updateMode();
 });
 
+function readFileBase64(file, message) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(new Error(message));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function imagePayload(form) {
+  const file = document.querySelector("#image").files[0];
+  if (!file) throw new Error("Choose an image first.");
+  if (file.size > 20 * 1024 * 1024) throw new Error("Image must be 20 MB or smaller.");
+  const colorMode = document.querySelector("#color-mode").value;
+  const filaments = readFilaments().map(filament => ({
+    ...filament, name: filament.name.trim()
+  }));
+  if (colorMode === "cmyk" && filaments.length !== 4)
+    throw new Error("The multi-material mode needs exactly four filaments.");
+  if (colorMode === "h3c" && filaments.length !== 5)
+    throw new Error("H3C color mixing needs five base filaments in White, Cyan, Magenta, Yellow, Black order.");
+  if (colorMode === "tonal" && (filaments.length < 2 || filaments.length > 16))
+    throw new Error("The tonal stack needs between 2 and 16 filaments.");
+  const imageData = await readFileBase64(file, "Could not read the selected image.");
+  const values = Object.fromEntries(new FormData(form).entries());
+  const swapText = colorMode === "tonal" ? document.querySelector("#swap-at").value.trim() : "";
+  const swaps = swapText ? swapText.split(/[,\s]+/).map(Number) : null;
+  return {
+    filename: file.name,
+    image: imageData,
+    color_mode: colorMode,
+    h3c_max_colors: Number(document.querySelector("#h3c-max-colors").value),
+    color_rendering: document.querySelector("#color-rendering").value,
+    settings: {
+      width: Number(values.width),
+      resolution: Number(values.resolution),
+      layer_height: Number(values.layer_height),
+      base: Number(values.base),
+      max_height: Number(values.max_height),
+      invert: document.querySelector('[name="invert"]').checked
+    },
+    filaments,
+    swap_at: swaps
+  };
+}
+
+// ---------------------------------------------------------------- light box
+const H3C_BASE_NAMES = ["White", "Cyan", "Magenta", "Yellow", "Black"];
+const lightBox = {file: null, analysis: null, request: 0};
+const $ = selector => document.querySelector(selector);
+
+function outputType() {
+  return document.querySelector('[name="output_type"]:checked').value;
+}
+function updateOutputType() {
+  const light = outputType() === "light_box";
+  $("#image-form").hidden = light;
+  $("#light-box-form").hidden = !light;
+  $("#image").required = !light;
+  $("#generate").textContent = light ? "Generate light box" : "Generate print files";
+  $("#result").style.display = "none";
+  errorBox.textContent = "";
+}
+function updatePrinter() {
+  const p2s = $("#lb-printer").value === "p2s";
+  $("#lb-ams-setting").hidden = !p2s;
+  const mixed = $('#lb-method option[value="mixed"]');
+  mixed.disabled = p2s;
+  if (p2s && $("#lb-method").value === "mixed") $("#lb-method").value = "direct";
+  $("#lb-method-hint").textContent = $("#lb-method").value === "mixed"
+    ? "Each logo color is mixed from White, Cyan, Magenta, Yellow, and Black. Mixes are estimated for front lighting and may look darker when lit from behind."
+    : "Slot 1 is white (diffuser and enclosure) and the last slot is black (background). The slots in between hold your translucent logo filaments." +
+      (p2s ? " The mixed method needs the H3C." : "");
+}
+function lightBoxPrinterSettings() {
+  return {
+    printer: $("#lb-printer").value,
+    ams_units: Number($("#lb-ams").value),
+    color_method: $("#lb-method").value
+  };
+}
+function slotLabel(number, count, method) {
+  if (method === "mixed") {
+    let label = `Slot ${number}: ${H3C_BASE_NAMES[number - 1]} base`;
+    if (number === 1) label += " (also diffuser and enclosure)";
+    if (number === count) label += " (also background)";
+    return label;
+  }
+  if (number === 1) return "Slot 1: White (diffuser and enclosure)";
+  if (number === count) return `Slot ${number}: Black (background)`;
+  return `Slot ${number}: logo filament`;
+}
+function renderLogoColors(analysis) {
+  const mapping = $("#lb-mapping");
+  mapping.replaceChildren();
+  analysis.colors.forEach((color, index) => {
+    const row = document.createElement("div");
+    row.className = "mapping-row";
+    const swatch = document.createElement("div");
+    swatch.className = "swatch";
+    swatch.style.background = color.color;
+    const text = document.createElement("div");
+    text.textContent = `${color.color} (${(color.share * 100).toFixed(1)}% of the logo)` +
+      (index === analysis.proposed_background ? ", proposed background" : "");
+    const select = document.createElement("select");
+    select.className = "lb-target";
+    select.setAttribute("aria-label", `Target for logo color ${color.color}`);
+    const options = [["background", "Background (dark)"]];
+    if (analysis.color_method === "mixed") options.push(["mixed", "Mixed color"]);
+    for (let number = 1; number <= analysis.slot_count; number++)
+      options.push([String(number), slotLabel(number, analysis.slot_count, analysis.color_method)]);
+    for (const [value, label] of options) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    }
+    select.value = String(analysis.mapping[index]);
+    select.addEventListener("change", updateMerges);
+    row.append(swatch, text, select);
+    mapping.append(row);
+  });
+
+  const slots = $("#lb-slots");
+  slots.replaceChildren();
+  analysis.slot_colors.forEach((color, index) => {
+    const row = document.createElement("label");
+    row.className = "slot-row";
+    row.textContent = slotLabel(index + 1, analysis.slot_count, analysis.color_method);
+    const input = document.createElement("input");
+    input.type = "color";
+    input.className = "lb-slot";
+    input.value = color;
+    row.append(input);
+    slots.append(row);
+  });
+  $("#lb-slots-hint").textContent = analysis.color_method === "mixed"
+    ? "Set the five H3C base filament colors. Recipes are calculated from these colors."
+    : "Set each slot to the color of the spool you will load. The preview uses these colors.";
+  $("#lb-colors").hidden = false;
+  updateMerges();
+}
+function readMapping() {
+  return [...document.querySelectorAll(".lb-target")].map(select =>
+    select.value === "background" || select.value === "mixed" ? select.value : Number(select.value));
+}
+function readSlotColors() {
+  return [...document.querySelectorAll(".lb-slot")].map(input => input.value);
+}
+function updateMerges() {
+  const analysis = lightBox.analysis;
+  if (!analysis) return;
+  const groups = {};
+  readMapping().forEach((target, index) => {
+    if (typeof target === "number") (groups[target] = groups[target] || []).push(analysis.colors[index].color);
+  });
+  const messages = Object.entries(groups)
+    .filter(([, colors]) => colors.length > 1)
+    .map(([slot, colors]) => `${colors.join(", ")} will print as one color in slot ${slot}.`);
+  if (readMapping().every(target => target === "background"))
+    messages.push("Every color is set to Background, so nothing will glow.");
+  const box = $("#lb-merges");
+  box.textContent = messages.join(" ");
+  box.hidden = messages.length === 0;
+}
+async function analyzeLogo() {
+  if (!lightBox.file) return;
+  const request = ++lightBox.request;
+  const status = $("#status");
+  errorBox.textContent = "";
+  status.textContent = "Detecting logo colors...";
+  try {
+    if (lightBox.file.size > 20 * 1024 * 1024) throw new Error("Image must be 20 MB or smaller.");
+    const image = await readFileBase64(lightBox.file, "Could not read the selected logo.");
+    const response = await fetch("/api/analyze-logo", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({filename: lightBox.file.name, image, light_box: lightBoxPrinterSettings()})
+    });
+    const result = await response.json();
+    if (request !== lightBox.request) return;
+    if (!response.ok) throw new Error(result.error || "The logo could not be analyzed.");
+    lightBox.analysis = result;
+    renderLogoColors(result);
+    status.textContent = "";
+  } catch (error) {
+    if (request !== lightBox.request) return;
+    lightBox.analysis = null;
+    $("#lb-colors").hidden = true;
+    errorBox.textContent = error.message;
+    status.textContent = "";
+  }
+}
+async function lightBoxPayload() {
+  if (!lightBox.file) throw new Error("Choose a PNG logo first.");
+  if (!lightBox.analysis) throw new Error("The logo colors have not been detected yet. Choose the logo again.");
+  return {
+    output_type: "light_box",
+    filename: lightBox.file.name,
+    image: await readFileBase64(lightBox.file, "Could not read the selected logo."),
+    light_box: {
+      ...lightBoxPrinterSettings(),
+      mapping: readMapping(),
+      slots: readSlotColors(),
+      box_width: Number($("#lb-width").value),
+      wall_thickness: Number($("#lb-wall").value),
+      strip_width: Number($("#lb-strip").value),
+      mount: $("#lb-mount").value,
+      clearance: Number($("#lb-clearance").value)
+    }
+  };
+}
+document.querySelectorAll('[name="output_type"]').forEach(radio =>
+  radio.addEventListener("change", updateOutputType));
+for (const id of ["#lb-printer", "#lb-ams", "#lb-method"])
+  $(id).addEventListener("change", () => { updatePrinter(); analyzeLogo(); });
+$("#lb-logo").addEventListener("change", event => {
+  lightBox.file = event.target.files[0] || null;
+  lightBox.analysis = null;
+  $("#lb-colors").hidden = true;
+  analyzeLogo();
+});
+updatePrinter();
+
 document.querySelector("#form").addEventListener("submit", async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -224,48 +533,11 @@ document.querySelector("#form").addEventListener("submit", async event => {
   button.disabled = true;
   status.textContent = "Generating files...";
   try {
-    const file = document.querySelector("#image").files[0];
-    if (!file) throw new Error("Choose an image first.");
-    if (file.size > 20 * 1024 * 1024) throw new Error("Image must be 20 MB or smaller.");
-    const colorMode = document.querySelector("#color-mode").value;
-    const filaments = readFilaments().map(filament => ({
-      ...filament, name: filament.name.trim()
-    }));
-    if (colorMode === "cmyk" && filaments.length !== 4)
-      throw new Error("The multi-material mode needs exactly four filaments.");
-    if (colorMode === "h3c" && filaments.length !== 5)
-      throw new Error("H3C color mixing needs five base filaments in White, Cyan, Magenta, Yellow, Black order.");
-    if (colorMode === "tonal" && (filaments.length < 2 || filaments.length > 16))
-      throw new Error("The tonal stack needs between 2 and 16 filaments.");
-    const imageData = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(",")[1]);
-      reader.onerror = () => reject(new Error("Could not read the selected image."));
-      reader.readAsDataURL(file);
-    });
-    const values = Object.fromEntries(new FormData(form).entries());
-    const swapText = colorMode === "tonal" ? document.querySelector("#swap-at").value.trim() : "";
-    const swaps = swapText ? swapText.split(/[,\s]+/).map(Number) : null;
+    const payload = outputType() === "light_box" ? await lightBoxPayload() : await imagePayload(form);
     const response = await fetch("/api/generate", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        filename: file.name,
-        image: imageData,
-        color_mode: colorMode,
-        h3c_max_colors: Number(document.querySelector("#h3c-max-colors").value),
-        color_rendering: document.querySelector("#color-rendering").value,
-        settings: {
-          width: Number(values.width),
-          resolution: Number(values.resolution),
-          layer_height: Number(values.layer_height),
-          base: Number(values.base),
-          max_height: Number(values.max_height),
-          invert: document.querySelector('[name="invert"]').checked
-        },
-        filaments,
-        swap_at: swaps
-      })
+      body: JSON.stringify(payload)
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Generation failed.");
@@ -319,6 +591,21 @@ def download(token):
         as_attachment=True,
         download_name=filename,
     )
+
+
+@app.post("/api/analyze-logo")
+def analyze_logo_api():
+    length = request.content_length
+    if length is None or length <= 0 or length > MAX_REQUEST_BYTES:
+        return jsonify(error="Request must be between 1 byte and 28 MB."), 413
+    try:
+        payload = json.loads(request.get_data(cache=False))
+        analysis = analyze_logo_output(payload)
+    except (ValueError, KeyError, TypeError, binascii.Error) as exc:
+        return jsonify(error=str(exc)), 400
+    except OSError as exc:
+        return jsonify(error=f"Could not process the logo: {exc}"), 400
+    return jsonify(analysis)
 
 
 @app.post("/api/generate")

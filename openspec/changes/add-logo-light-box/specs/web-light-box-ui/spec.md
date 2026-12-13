@@ -45,11 +45,11 @@ For each detected color, the web interface SHALL let the user pick a target: a p
 - **THEN** the mixed color method cannot be selected
 
 ### Requirement: Printer, box, strip, and mount settings
-The web interface SHALL let the user choose the printer (H3C or P2S), the number of AMS units for the P2S, the box width, the wall thickness, the strip width, the face mount (drop-in ledge, slide-in slot, plus optional magnet pockets), and, under advanced settings, the fit clearance.
+The web interface SHALL let the user choose the printer (H3C or P2S), the number of AMS units for the P2S, the box width, the wall thickness, the strip width, the face mount (snap-in, drop-in ledge, or slide-in slot), and, under advanced settings, the fit clearance.
 
 #### Scenario: Default settings
 - **WHEN** the user opens Light box mode
-- **THEN** the H3C, the direct color method, and the drop-in ledge mount are preselected
+- **THEN** the H3C, the direct color method, and the snap-in mount are preselected
 
 #### Scenario: AMS units field
 - **WHEN** the user selects the P2S
