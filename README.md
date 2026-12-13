@@ -32,8 +32,8 @@ python web_frontend.py
 
 Open `http://127.0.0.1:8000` in your browser. Upload an image, adjust print
 settings and choose a color mode. Tonal mode generates an STL, preview, and
-swap list. The four-color dithered mode generates a multi-material 3MF and
-preview. Stop the server with Ctrl+C.
+swap list. The four-color mode generates a multi-material 3MF; H3C mode
+generates a mixed-color Bambu Studio project. Stop the server with Ctrl+C.
 
 ### Four-color image mode
 
@@ -50,6 +50,23 @@ This is a four-filament approximation, not ink-style CMYK mixing. Without a
 white filament, light colors are limited by the selected palette, and the 3MF
 does not save printer-specific AMS slot assignments. Use the actual colors of
 your spools for the best preview.
+
+### H3C mixed-color image mode
+
+Select **H3C mixed-color image** to create a Bambu Studio project for the H3C.
+Set the physical filament colors in this order: white, cyan, magenta, yellow,
+black. H3C mixes can span a continuous color range, and the service calculates
+continuous recipes rather than using fixed ratio steps. Bambu Studio supports
+up to 64 mixed-filament slots per project. Choose the maximum number of target
+colors with the slider (16–64); the 3MF includes only colors used by the image,
+up to that limit. The project includes the H3C profile name, physical filament
+slots, and mixed-color sublayer settings.
+
+Open the project in Bambu Studio and verify the H3C and PLA Palette filament
+assignments before slicing. Recipes are estimated from the RGB colors entered
+for the base filaments; real filament and lighting differences mean the
+resulting colors may need calibration. The generated 3MF is capped to the H3C
+330 × 320 mm build area.
 
 To choose your own filaments, list them **bottom to top** (darkest first, usually):
 

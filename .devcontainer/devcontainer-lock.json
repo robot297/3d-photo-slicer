@@ -1,14 +1,9 @@
 {
   "features": {
-    "ghcr.io/siri404/devcontainer-ai-features/claude-code:1": {
-      "version": "1.0.1",
-      "resolved": "ghcr.io/siri404/devcontainer-ai-features/claude-code@sha256:e01d8c69a1a863388811b56e3afe4342a3a54d5ed79a4dc088794215b75a89b2",
-      "integrity": "sha256:e01d8c69a1a863388811b56e3afe4342a3a54d5ed79a4dc088794215b75a89b2"
-    },
-    "ghcr.io/stu-bell/devcontainer-features/python:0": {
-      "version": "0.1.0",
-      "resolved": "ghcr.io/stu-bell/devcontainer-features/python@sha256:b8db67df3de3161b736de152c8051eed54f9946ceb916fd7caebadadc3fa4771",
-      "integrity": "sha256:b8db67df3de3161b736de152c8051eed54f9946ceb916fd7caebadadc3fa4771"
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "1.7.1",
+      "resolved": "ghcr.io/devcontainers/features/node@sha256:8c0de46939b61958041700ee89e3493f3b2e4131a06dc46b4d9423427d06e5f6",
+      "integrity": "sha256:8c0de46939b61958041700ee89e3493f3b2e4131a06dc46b4d9423427d06e5f6"
     }
   }
 }
