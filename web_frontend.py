@@ -84,7 +84,12 @@ PAGE = r"""<!doctype html>
         <select id="color-mode" name="color_mode">
           <option value="tonal">Tonal stack (STL + layer swaps)</option>
           <option value="cmyk">Four-color image (multi-material 3MF)</option>
+          <option value="h3c">H3C mixed-color image</option>
         </select>
+      </label>
+      <label id="h3c-color-setting" style="margin-top:14px" hidden>
+        Maximum mixed colors: <output id="h3c-color-value" for="h3c-max-colors">64</output>
+        <input id="h3c-max-colors" type="range" min="16" max="64" step="1" value="64">
       </label>
       <label id="rendering-setting" style="margin-top:14px" hidden>Color rendering
         <select id="color-rendering" name="color_rendering">
@@ -132,10 +137,18 @@ const multiColorDefaults = [
   {name: "Yellow", color: "#FFFF00", td: 1},
   {name: "Black", color: "#000000", td: 1}
 ];
+const h3cDefaults = [
+  {name: "White", color: "#FFFFFF", td: 1},
+  {name: "Cyan", color: "#0090DA", td: 1},
+  {name: "Magenta", color: "#E24585", td: 1},
+  {name: "Yellow", color: "#FCE300", td: 1},
+  {name: "Black", color: "#000000", td: 1}
+];
 const filamentList = document.querySelector("#filaments");
 const errorBox = document.querySelector("#error");
-const filamentSets = {tonal: defaults, cmyk: multiColorDefaults};
+const filamentSets = {tonal: defaults, cmyk: multiColorDefaults, h3c: h3cDefaults};
 let downloadUrl = "";
+let currentMode = "tonal";
 
 function addFilament(filament = {name: "", color: "#2255CC", td: 1}) {
   const row = document.createElement("div");
@@ -162,31 +175,42 @@ function setFilaments(filaments) {
   filaments.forEach(addFilament);
 }
 function updateMode() {
-  const cmyk = document.querySelector("#color-mode").value === "cmyk";
+  const mode = document.querySelector("#color-mode").value;
+  const cmyk = mode === "cmyk";
+  const h3c = mode === "h3c";
+  const multiMaterial = cmyk || h3c;
   const rendering = document.querySelector("#color-rendering").value;
+  document.querySelector("#h3c-color-setting").hidden = !h3c;
   document.querySelector("#stack-description").textContent = cmyk
     ? "Set the four filament colors you will assign to your printer's AMS slots."
-    : "List filaments in print order, bottom to top. Each higher filament starts at a swap layer.";
+    : h3c
+      ? "Set the five physical H3C base colors in this order: White, Cyan, Magenta, Yellow, Black."
+      : "List filaments in print order, bottom to top. Each higher filament starts at a swap layer.";
   document.querySelector("#rendering-setting").hidden = !cmyk;
-  document.querySelector("#swap-settings").hidden = cmyk;
-  document.querySelector("#cmyk-note").hidden = !cmyk;
-  document.querySelector("#cmyk-note").textContent = !cmyk ? "" :
-    (rendering === "solid"
+  document.querySelector("#swap-settings").hidden = multiMaterial;
+  document.querySelector("#cmyk-note").hidden = !multiMaterial;
+  document.querySelector("#cmyk-note").textContent = h3c
+    ? `H3C mixing can span a continuous color range. The image is quantized to up to ${document.querySelector("#h3c-max-colors").value} target colors; generated ratios are estimates and may need calibration.`
+    : !cmyk ? "" : (rendering === "solid"
       ? "No dithering: every area uses one nearest filament color. Gradients and colors between your four spools will appear as larger solid regions. This is not ink-style CMYK mixing, and without white filament light colors are limited."
       : "Dithering blends colors visually using small regions of your four filament colors. This is not ink-style CMYK mixing, and without white filament light colors are limited.");
-  document.querySelector("#add-filament").hidden = cmyk;
+  document.querySelector("#add-filament").hidden = multiMaterial;
   filamentList.querySelectorAll(".filament").forEach(row => {
-    row.querySelector(".filament-td").hidden = cmyk;
-    row.querySelector(".remove").hidden = cmyk;
+    row.querySelector(".filament-td").hidden = multiMaterial;
+    row.querySelector(".remove").hidden = multiMaterial;
   });
 }
 setFilaments(defaults);
 document.querySelector("#add-filament").addEventListener("click", () => addFilament());
 document.querySelector("#color-rendering").addEventListener("change", updateMode);
+document.querySelector("#h3c-max-colors").addEventListener("input", event => {
+  document.querySelector("#h3c-color-value").value = event.target.value;
+  updateMode();
+});
 document.querySelector("#color-mode").addEventListener("change", event => {
-  const oldMode = event.target.value === "cmyk" ? "tonal" : "cmyk";
-  filamentSets[oldMode] = readFilaments();
-  setFilaments(filamentSets[event.target.value]);
+  filamentSets[currentMode] = readFilaments();
+  currentMode = event.target.value;
+  setFilaments(filamentSets[currentMode]);
   updateMode();
 });
 
@@ -209,6 +233,8 @@ document.querySelector("#form").addEventListener("submit", async event => {
     }));
     if (colorMode === "cmyk" && filaments.length !== 4)
       throw new Error("The multi-material mode needs exactly four filaments.");
+    if (colorMode === "h3c" && filaments.length !== 5)
+      throw new Error("H3C color mixing needs five base filaments in White, Cyan, Magenta, Yellow, Black order.");
     if (colorMode === "tonal" && (filaments.length < 2 || filaments.length > 16))
       throw new Error("The tonal stack needs between 2 and 16 filaments.");
     const imageData = await new Promise((resolve, reject) => {
@@ -227,6 +253,7 @@ document.querySelector("#form").addEventListener("submit", async event => {
         filename: file.name,
         image: imageData,
         color_mode: colorMode,
+        h3c_max_colors: Number(document.querySelector("#h3c-max-colors").value),
         color_rendering: document.querySelector("#color-rendering").value,
         settings: {
           width: Number(values.width),
